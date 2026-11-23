@@ -869,6 +869,9 @@ function App() {
   const [flowBackfill, setFlowBackfill] = useState<any>(null);
   const [flowLoading, setFlowLoading] = useState(false);
   const [flowMode, setFlowMode] = useState<'day' | 'month'>('day');
+  const [flowRefreshDate, setFlowRefreshDate] = useState('');
+  const [flowRefreshMsg, setFlowRefreshMsg] = useState<string | null>(null);
+  const [flowRefreshing, setFlowRefreshing] = useState(false);
   const fetchFlowAccounts = () => {
     fetch('/api/financials/flow/accounts')
       .then(res => res.json())
@@ -900,6 +903,33 @@ function App() {
     if (flowAccountId != null) fetchFlowRows(flowAccountId);
     fetchFlowAccounts();
   };
+  const handleFlowRefreshDay = async (date: string) => {
+    if (!date || flowAccountId == null || flowRefreshing) return;
+    setFlowRefreshing(true);
+    setFlowRefreshMsg(null);
+    try {
+      const res = await fetch('/api/financials/flow/refresh-day', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setFlowRefreshMsg('更新失敗，請稍後再試'); return; }
+      if (data.status === 'stored') {
+        setFlowRefreshMsg(`已更新 ${date}`);
+        fetchFlowRows(flowAccountId, true);
+        fetchFlowAccounts();
+      } else if (data.status === 'nodata') {
+        setFlowRefreshMsg('該日無交易資料');
+      } else {
+        setFlowRefreshMsg('更新失敗，請稍後再試');
+      }
+    } catch {
+      setFlowRefreshMsg('更新失敗，請稍後再試');
+    } finally {
+      setFlowRefreshing(false);
+    }
+  };
   // 從水位維護的股票展開區點進來
   const openFlowFor = (accountId: number) => {
     fetchFlowAccounts();
@@ -912,6 +942,8 @@ function App() {
   }, [activeTab]);
   useEffect(() => {
     if (activeTab !== 'flow' || flowAccountId == null) return;
+    setFlowRefreshDate('');
+    setFlowRefreshMsg(null);
     fetchFlowRows(flowAccountId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, flowAccountId]);
@@ -2031,14 +2063,16 @@ function App() {
               };
               const fmtYi = (v: number) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`;
               const rangeLabel = flowMode === 'day' ? `近 ${viewRows.length} 個交易日` : `${viewRows.length} 個月`;
+              const latestDate = flowRows.length ? flowRows[flowRows.length - 1].trade_date : '';
+              const pickerDate = flowRefreshDate || latestDate;
               const tipFmt = (value: any, name: any): [string, string] => [`${Number(value) >= 0 ? '+' : '−'}${Math.abs(Number(value)).toFixed(1)} 億`, String(name ?? '')];
               const tipStyle = { backgroundColor: '#1e293b', border: 'none', borderRadius: '10px', color: '#f8fafc', fontSize: 12 };
               const axisTick = { fill: 'rgba(255,255,255,0.55)', fontSize: 11 };
               return (
                 <div>
                   <div className="v1-flow-seg">
-                    <button className={flowMode === 'day' ? 'active' : ''} onClick={() => setFlowMode('day')}>按日</button>
-                    <button className={flowMode === 'month' ? 'active' : ''} onClick={() => setFlowMode('month')}>按月</button>
+                    <button className={flowMode === 'day' ? 'active' : ''} onClick={() => { setFlowMode('day'); setFlowRefreshMsg(null); }}>按日</button>
+                    <button className={flowMode === 'month' ? 'active' : ''} onClick={() => { setFlowMode('month'); setFlowRefreshMsg(null); }}>按月</button>
                   </div>
                   {flowLoading ? (
                     <div className="v1-flow-empty">載入中…</div>
@@ -2099,6 +2133,13 @@ function App() {
                       </div>
                       <div className="glass-panel v1-flow-panel">
                         <h3>{flowMode === 'day' ? '每日明細' : '每月彙總'} <span>金額 = 買賣超股數 × 收盤價</span></h3>
+                        {flowMode === 'day' && (
+                          <div className="v1-flow-refresh">
+                            <input type="date" value={pickerDate} onChange={(e) => { setFlowRefreshDate(e.target.value); setFlowRefreshMsg(null); }} />
+                            <button className="btn btn-secondary" disabled={flowRefreshing} onClick={() => handleFlowRefreshDay(pickerDate)}>{flowRefreshing ? '更新中…' : '更新'}</button>
+                            {flowRefreshMsg && <span className="v1-flow-refresh-msg">{flowRefreshMsg}</span>}
+                          </div>
+                        )}
                         <table className="v1-flow-table">
                           <thead>
                             <tr>

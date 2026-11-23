@@ -132,6 +132,24 @@ async function fetchAndStoreDay(db, accounts, closes, iso, force = false) {
   return n > 0 ? 'stored' : 'nodata';
 }
 
+// 單日強制刷新：重抓某日 T86，覆寫該日所有持有標的；其他日期不動。
+// 回傳 fetchAndStoreDay 的結果：'stored' / 'nodata' / 'failed'
+// （force=true，所以不會回 'skipped'；無持有標的時回 'nodata'）
+async function refreshFlowDay(db, iso, fetchCloses = fetchClosesMap) {
+  const accounts = await getTwAccounts(db);
+  if (!accounts.length) return 'nodata';
+  const closes = {};
+  for (const acc of accounts) closes[acc.code] = (await fetchCloses(acc.ticker)) || {};
+  return fetchAndStoreDay(db, accounts, closes, iso, true);
+}
+
+// 嚴格檢查 YYYY-MM-DD 是否為真實日曆日（Date.parse 會把 2026-02-30 進位成 3/2，不能只用它）
+function isValidIsoDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  if (!m) return false;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === s;
+}
+
 // 每日補抓：最近 daysBack 個日曆日（T86 當晚才公布，14:00 體檢時最新為前一交易日）
 // 只補缺（已有不重抓）；force=true 時全部重抓重寫（僅手動觸發用）
 async function refreshDailyFlow(db, daysBack = 5, force = false) {
@@ -218,6 +236,8 @@ module.exports = {
   twDateStr,
   fetchT86,
   fetchAndStoreDay,
+  refreshFlowDay,
+  isValidIsoDate,
   getTwAccounts,
   fetchClosesMap,
   refreshDailyFlow,

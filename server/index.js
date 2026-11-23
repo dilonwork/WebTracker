@@ -524,6 +524,22 @@ app.post('/api/financials/flow/backfill', async (req, res) => {
   }
 });
 
+// 4.66. 法人分析：單日強制刷新（只重抓該日 T86，覆寫該日所有持有標的）
+// body { date: 'YYYY-MM-DD' }；無交易資料（假日／尚未公布）回 { status: 'nodata' }，不寫入
+app.post('/api/financials/flow/refresh-day', async (req, res) => {
+  try {
+    const { refreshFlowDay, isValidIsoDate } = require('./institutional');
+    const date = req.body && req.body.date;
+    if (typeof date !== 'string' || !isValidIsoDate(date)) {
+      return res.status(400).json({ error: 'date must be a valid YYYY-MM-DD' });
+    }
+    const status = await refreshFlowDay(db, date);
+    res.json({ status, date });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // 4.6. Manually trigger Yahoo stock price refresh
 app.post('/api/financials/stocks/refresh', async (req, res) => {  try {
     const { updateStockPrices } = require('./stock');

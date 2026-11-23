@@ -1,7 +1,7 @@
 // 三大法人模組單元測試（不需 DB、不需連線；用真實 T86 列驗證解析）
 // 執行：node server/institutional.test.js
 const assert = require('assert');
-const { parseNum, parseT86Row, twDateStr } = require('./institutional');
+const { parseNum, parseT86Row, twDateStr, isValidIsoDate } = require('./institutional');
 
 let n = 0;
 function check(name, fn) {
@@ -64,6 +64,20 @@ check('twDateStr uses Asia/Taipei', () => {
   assert.strictEqual(twDateStr(new Date('2026-11-10T16:30:00Z')), '20261111');
   // 2026-11-10 00:30 UTC = 台北 08:30 同日
   assert.strictEqual(twDateStr(new Date('2026-11-10T00:30:00Z')), '20261110');
+});
+
+// isValidIsoDate：嚴格日曆日（Date.parse 會把 2026-02-30 進位成 3/2，不能只用它）
+check('isValidIsoDate rejects bad dates', () => {
+  assert.strictEqual(isValidIsoDate('2026-11-10'), true);
+  assert.strictEqual(isValidIsoDate('2026-02-28'), true);
+  assert.strictEqual(isValidIsoDate('2024-02-29'), true); // 閏年
+  assert.strictEqual(isValidIsoDate('2026-02-30'), false);
+  assert.strictEqual(isValidIsoDate('2026-02-29'), false); // 非閏年
+  assert.strictEqual(isValidIsoDate('2026-13-01'), false);
+  assert.strictEqual(isValidIsoDate('2026-11-1'), false);
+  assert.strictEqual(isValidIsoDate('20261110'), false);
+  assert.strictEqual(isValidIsoDate(''), false);
+  assert.strictEqual(isValidIsoDate(null), false);
 });
 
 // 金額換算：股數 × 收盤價 / 1e8（億元），與 mockup 驗算一致
@@ -130,6 +144,61 @@ const CLOSES = { '2330': { '2026-11-10': 2285 }, '0050': { '2026-11-10': 97.45 }
     assert.deepStrictEqual(db.calls.upsertedIds.sort(), [3, 5]);
     n++;
     console.log('✓ fetchAndStoreDay force re-fetches everything');
+  }
+
+  // refreshFlowDay：單日強制刷新（假 DB＋假收盤價，真實 T86）
+  // 2026/11/10 為交易日；2026/11/08 為週日（無 T86 資料）
+  const { refreshFlowDay } = require('./institutional');
+  function fakeDbForRefreshDay(accounts) {
+    const calls = { upsert: 0, upsertedIds: [] };
+    return {
+      calls,
+      query: async (sql, params) => {
+        if (sql.includes('FROM fin_accounts')) {
+          return { rows: accounts };
+        }
+        if (sql.includes('INSERT INTO fin_institutional_flow')) {
+          calls.upsert++;
+          calls.upsertedIds.push(params[0]);
+          return { rows: [] };
+        }
+        throw new Error('unexpected query: ' + sql.slice(0, 60));
+      },
+    };
+  }
+  const FLOW_ACCOUNTS = [
+    { id: 3, name: '台積電', ticker: '2330.TW', shares: 100 },
+    { id: 5, name: '元大台灣50', ticker: '0050.TW', shares: 100 },
+  ];
+  const stubCloses = async (ticker) => CLOSES[ticker.split('.')[0]] || {};
+  // 交易日：兩帳戶都重寫（force，不論既有資料）
+  {
+    const db = fakeDbForRefreshDay(FLOW_ACCOUNTS);
+    const r = await refreshFlowDay(db, '2026-11-10', stubCloses);
+    assert.strictEqual(r, 'stored');
+    assert.strictEqual(db.calls.upsert, 2);
+    assert.deepStrictEqual(db.calls.upsertedIds.sort(), [3, 5]);
+    n++;
+    console.log('✓ refreshFlowDay force-refreshes one trading day for all holdings');
+  }
+  // 週日：無資料，不寫入
+  {
+    const db = fakeDbForRefreshDay(FLOW_ACCOUNTS);
+    const r = await refreshFlowDay(db, '2026-11-08', stubCloses);
+    assert.strictEqual(r, 'nodata');
+    assert.strictEqual(db.calls.upsert, 0);
+    n++;
+    console.log('✓ refreshFlowDay returns nodata on a Sunday, writes nothing');
+  }
+  // 無持有標的：不抓收盤價、不抓 T86
+  {
+    let closesCalled = false;
+    const db = fakeDbForRefreshDay([]);
+    const r = await refreshFlowDay(db, '2026-11-10', async () => { closesCalled = true; return {}; });
+    assert.strictEqual(r, 'nodata');
+    assert.strictEqual(closesCalled, false);
+    n++;
+    console.log('✓ refreshFlowDay with no holdings returns nodata without fetching');
   }
   console.log(`\nAll ${n} institutional tests passed.`);
 })().catch((e) => {

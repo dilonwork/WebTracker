@@ -1311,5 +1311,8 @@ body {
 .v1-flow-empty { color: var(--text-secondary); font-size: 14px; padding: 18px 4px; line-height: 1.8; }
 .v1-flow-progress { color: var(--text-secondary); font-size: 13px; margin-bottom: 10px; }
 .v1-flow-note { color: var(--text-secondary); font-size: 12px; line-height: 1.7; }
+.v1-flow-refresh { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.v1-flow-refresh input[type="date"] { background: rgba(255,255,255,0.06); border: 1px solid var(--border-glass); border-radius: 8px; color: var(--text-primary); font-size: 13px; padding: 6px 8px; }
+.v1-flow-refresh-msg { color: var(--text-secondary); font-size: 13px; }
 .v1-flow-retry { color: #818cf8; cursor: pointer; margin-left: 6px; }
 .v1-flow-entry { font-size: 13px; color: #818cf8; cursor: pointer; margin: 8px 0 4px; }
