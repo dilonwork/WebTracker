@@ -5,6 +5,8 @@
 // 所以前端與後端不需要共享狀態，重啟也不掉登入。
 // 注意：secret 由 vite.config.ts 經 loadEnv 傳進來；沒設 secret 時插件不啟用
 //（後端啟動檢查會先擋下，所以正式環境不會出現無保護的狀態）。
+// 認證停用時（WEBTRACKER_AUTH_DISABLED=true，由 vite.config.ts 傳進 disabled
+// 旗標）也不裝導向 middleware，前端直接進主 UI、不導向 /login.html。
 const auth = require('./server/auth');
 
 function createAuthMiddleware(secret) {
@@ -17,8 +19,8 @@ function createAuthMiddleware(secret) {
   };
 }
 
-function webTrackerAuthPlugin(secret) {
-  if (!secret) return { name: 'webtracker-auth-disabled' };
+function webTrackerAuthPlugin(secret, disabled = false) {
+  if (disabled || !secret) return { name: 'webtracker-auth-disabled' };
   const middleware = createAuthMiddleware(secret);
   return {
     name: 'webtracker-auth',

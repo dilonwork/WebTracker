@@ -2,7 +2,7 @@
 // 執行：node server/auth.test.js
 // 覆蓋：密碼雜湊與驗證、session token 簽名／竄改／過期／錯密鑰、
 // requireAuth 中介層、登入成功／失敗／速率限制、登出清 cookie、登入狀態查詢、
-// 啟動設定檢查（fail closed）。
+// 啟動設定檢查（fail closed）與認證停用 bypass（狀態查詢回 true）。
 const assert = require('node:assert/strict');
 
 let passed = 0;
@@ -194,15 +194,52 @@ async function main() {
   });
 
   await ok('啟動設定檢查：缺雜湊／缺密鑰／密鑰太短都 fail closed；設齊才啟用', async () => {
+    // 設定錯誤：enabled false、且不是明確停用（沒有 disabled 標記）
     assert.equal(auth.authConfigFromEnv({}).enabled, false);
+    assert.equal(auth.authConfigFromEnv({}).disabled, undefined);
     assert.equal(auth.authConfigFromEnv({ WEBTRACKER_PASSWORD_HASH: 'scrypt:00:00' }).enabled, false);
+    assert.equal(auth.authConfigFromEnv({ WEBTRACKER_PASSWORD_HASH: 'scrypt:00:00' }).disabled, undefined);
     assert.equal(auth.authConfigFromEnv({ WEBTRACKER_PASSWORD_HASH: 'scrypt:00:00', WEBTRACKER_AUTH_SECRET: 'short' }).enabled, false);
     const good = auth.authConfigFromEnv({
       WEBTRACKER_PASSWORD_HASH: 'scrypt:00:00',
       WEBTRACKER_AUTH_SECRET: 'a-very-long-secret-at-least-32-chars',
     });
     assert.equal(good.enabled, true);
-    assert.equal(auth.authConfigFromEnv({ WEBTRACKER_AUTH_DISABLED: 'true' }).enabled, false);
+    assert.equal(good.disabled, undefined);
+  });
+
+  await ok('啟動設定檢查：明確停用是另一種狀態（enabled false＋disabled true），不是設定錯誤', async () => {
+    // 停用時不需雜湊／密鑰：enabled false 表示「不強制登入」，
+    // disabled true 讓呼叫端知道這是明確的選擇、不要拒絕啟動。
+    const d = auth.authConfigFromEnv({ WEBTRACKER_AUTH_DISABLED: 'true' });
+    assert.equal(d.enabled, false);
+    assert.equal(d.disabled, true);
+    // 即使雜湊／密鑰都設齊，停用旗標仍優先（認證關閉）
+    const d2 = auth.authConfigFromEnv({
+      WEBTRACKER_AUTH_DISABLED: 'true',
+      WEBTRACKER_PASSWORD_HASH: 'scrypt:00:00',
+      WEBTRACKER_AUTH_SECRET: 'a-very-long-secret-at-least-32-chars',
+    });
+    assert.equal(d2.enabled, false);
+    assert.equal(d2.disabled, true);
+    // 旗標不是 'true' 時仍按正常規則走（'false' 不停用；大小寫不敏感）
+    assert.equal(auth.authConfigFromEnv({ WEBTRACKER_AUTH_DISABLED: 'false' }).disabled, undefined);
+    assert.equal(auth.authConfigFromEnv({ WEBTRACKER_AUTH_DISABLED: 'TRUE' }).disabled, true);
+  });
+
+  await ok('認證停用時：狀態查詢一律回 authenticated true（不需 cookie）', async () => {
+    const handlers = auth.createAuthHandlers({ disabled: true });
+    const res = fakeRes();
+    handlers.status(fakeReq({ headers: {} }), res);
+    assert.deepEqual(res.body, { authenticated: true });
+    // 對照：未停用時沒 cookie 就是 false
+    const enabledHandlers = auth.createAuthHandlers({
+      passwordHash: auth.hashPassword('my-password'),
+      secret: 'test-secret-12345678901234567890',
+    });
+    const res2 = fakeRes();
+    enabledHandlers.status(fakeReq({ headers: {} }), res2);
+    assert.deepEqual(res2.body, { authenticated: false });
   });
 
   await ok('啟動設定檢查：鎖定預設開啟，設 WEBTRACKER_LOGIN_LOCKOUT_ENABLED=false 關閉', async () => {

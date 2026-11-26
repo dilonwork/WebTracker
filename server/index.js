@@ -15,19 +15,23 @@ app.use(express.json());
 // 避免對外 VM 在無保護狀態下跑起來；本機開發可用 WEBTRACKER_AUTH_DISABLED=true 跳過。
 const { authConfigFromEnv, createAuthHandlers, requireAuth } = require('./auth');
 const authConfig = authConfigFromEnv();
-if (!authConfig.enabled) {
+// enabled:false 有兩種意思：設定錯誤（拒絕啟動）與明確停用（正常啟動、
+// 不強制登入）。只在真正缺設定時才擋；停用是明確的選擇，不是錯誤。
+if (!authConfig.enabled && !authConfig.disabled) {
   console.error(`[AUTH] 拒絕啟動：${authConfig.reason}。請在 .env 設定 WEBTRACKER_PASSWORD_HASH 與 WEBTRACKER_AUTH_SECRET（用 node scripts/gen-password-hash.js --generate 產生），或本機開發時設 WEBTRACKER_AUTH_DISABLED=true。`);
   process.exit(1);
 }
-if (authConfig.reason) console.warn(`[AUTH] 注意：${authConfig.reason}`);
-const authHandlers = createAuthHandlers({ passwordHash: authConfig.passwordHash, secret: authConfig.secret, lockoutEnabled: authConfig.lockoutEnabled });
+if (authConfig.disabled) {
+  console.warn('[AUTH] 警告：認證已停用（WEBTRACKER_AUTH_DISABLED=true）——任何人都能直接存取本服務，不需登入！本機開發專用，絕對不要在對外的 VM 上開。');
+}
+const authHandlers = createAuthHandlers({ passwordHash: authConfig.passwordHash, secret: authConfig.secret, lockoutEnabled: authConfig.lockoutEnabled, disabled: authConfig.disabled });
 
 // 公開的 auth 端點（登入／登出／登入狀態）
 app.post('/api/auth/login', authHandlers.login);
 app.post('/api/auth/logout', authHandlers.logout);
 app.get('/api/auth/status', authHandlers.status);
-// 其餘 /api 一律要登入，未登入回 401
-app.use('/api', requireAuth(authConfig.secret));
+// 其餘 /api 一律要登入，未登入回 401；認證停用時不裝此 middleware
+if (!authConfig.disabled) app.use('/api', requireAuth(authConfig.secret));
 
 // Start background task
 startScheduler();

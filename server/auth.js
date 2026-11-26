@@ -145,7 +145,9 @@ function clientIp(req) {
 // lockoutEnabled：是否啟用登入失敗鎖定（預設開；設 false 則不鎖定、
 // 失敗也不計數。Dylan 2026/11/08 指示先不鎖定，部署時用環境變數
 // WEBTRACKER_LOGIN_LOCKOUT_ENABLED=false 關閉）。
-function createAuthHandlers({ passwordHash, secret, rateLimiter = createLoginRateLimiter(), lockoutEnabled = true }) {
+// disabled：認證已停用（WEBTRACKER_AUTH_DISABLED=true，本機開發專用）。
+// 停用時狀態查詢一律回 authenticated: true，App 直接進主 UI、不導向登入頁。
+function createAuthHandlers({ passwordHash, secret, rateLimiter = createLoginRateLimiter(), lockoutEnabled = true, disabled = false }) {
   const login = (req, res) => {
     const ip = clientIp(req);
     if (lockoutEnabled) {
@@ -172,13 +174,17 @@ function createAuthHandlers({ passwordHash, secret, rateLimiter = createLoginRat
   };
 
   const status = (req, res) => {
-    return res.json({ authenticated: isAuthenticated(req, secret) });
+    return res.json({ authenticated: disabled ? true : isAuthenticated(req, secret) });
   };
 
   return { login, logout, status };
 }
 
 // ---- 啟動檢查：fail closed ----
+// 回傳的 enabled:false 有兩種意思，呼叫端必須用 disabled 區分：
+// - disabled: true：認證被明確停用（WEBTRACKER_AUTH_DISABLED=true），
+//   不是設定錯誤——後端應正常啟動、不強制登入。
+// - 沒有 disabled：真正缺設定（缺雜湊／缺密鑰／密鑰太短），後端應拒絕啟動。
 function authConfigFromEnv(env = process.env) {
   const disabled = String(env.WEBTRACKER_AUTH_DISABLED || '').toLowerCase() === 'true';
   const passwordHash = env.WEBTRACKER_PASSWORD_HASH || '';
@@ -186,7 +192,7 @@ function authConfigFromEnv(env = process.env) {
   // 登入失敗鎖定預設開啟；設 WEBTRACKER_LOGIN_LOCKOUT_ENABLED=false 關閉
   //（Dylan 2026/11/08 指示先不鎖定；要恢復鎖定時把這行刪掉或設 true 即可）。
   const lockoutEnabled = String(env.WEBTRACKER_LOGIN_LOCKOUT_ENABLED || '').toLowerCase() !== 'false';
-  if (disabled) return { enabled: false, reason: 'WEBTRACKER_AUTH_DISABLED=true（本機開發專用，絕對不要在對外 VM 上開）' };
+  if (disabled) return { enabled: false, disabled: true, reason: 'WEBTRACKER_AUTH_DISABLED=true（本機開發專用，絕對不要在對外 VM 上開）' };
   if (!passwordHash) return { enabled: false, reason: '缺少 WEBTRACKER_PASSWORD_HASH' };
   if (!secret || secret.length < 32) return { enabled: false, reason: '缺少 WEBTRACKER_AUTH_SECRET（至少 32 字元）' };
   return { enabled: true, passwordHash, secret, lockoutEnabled };
