@@ -92,6 +92,15 @@ npm run dev
 npm run build   # tsc + vite build，產出 dist/
 ```
 
+正式環境（production）啟動：
+
+```bash
+npm run build   # 先建置 dist/
+npm run prod    # vite preview 供應 dist/ + 後端 node server/index.js
+```
+
+正式環境不用 vite dev server：dev server 會把原始碼與檔案系統暴露在網路上（`/@fs` 等路徑），preview 只供應 build 後的靜態產出。前端在 `FRONTEND_PORT`（預設 8080），`/api` 經 preview 代理到後端 `BACKEND_PORT`（預設 8888），登入保護（未登入導向 `/login.html`）在 preview 上同樣生效。對外 VM 上由 systemd 服務 `webtracker` 執行 `npm run prod`，`webtracker-auto-update.sh` 每 3 小時檢查 GitHub main，有更新才 pull + build + 重啟服務，沒更新就什麼都不做。
+
 ## 登入認證
 
 WebTracker 部署到對外 VM 後，任何人知道網址都打得開，因此全站都有密碼登入保護（單一使用者，不接 OAuth／第三方）：
