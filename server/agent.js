@@ -539,7 +539,7 @@ async function callOllama(prompt, attempts = 2) {
     try {
       const res = await axios.post(
         `${OLLAMA_URL}/api/generate`,
-        { model: MODEL_NAME, prompt, stream: false },
+        { model: MODEL_NAME, prompt, stream: false, think: false, options: { num_ctx: 16384, num_predict: 1000 } },
         { headers: { 'Content-Type': 'application/json' }, timeout: 60000 }
       );
       if (res.data && res.data.response) return res.data.response;

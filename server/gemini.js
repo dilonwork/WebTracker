@@ -37,7 +37,9 @@ async function analyzeContentWithGemini(contextHtml, promptText) {
     const payload = {
       model: MODEL_NAME,
       prompt: prompt,
-      stream: false
+      stream: false,
+      think: false,
+      options: { num_ctx: 16384, num_predict: 1500 }
     };
 
     const response = await postWithRetry(`${OLLAMA_URL}/api/generate`, payload, {
@@ -70,7 +72,7 @@ async function analyzeFinancialPortfolio(portfolioData, marketContext) {
   const marketText = marketContext.length > 0
     ? marketContext.map(m => {
         const localTime = new Date(m.crawled_at).toLocaleString('zh-TW', { timeZone: process.env.TZ || 'America/Phoenix' });
-        return `* 網頁追蹤項目 [${m.name}] (${m.url}):\n  爬取時間: ${localTime}\n  趨勢分析: ${m.llm_response}`;
+        return `* 網頁追蹤項目 [${m.name}] (${m.url}):\n  爬取時間: ${localTime}\n  趨勢分析: ${String(m.llm_response || "").slice(0, 800)}`;
       }).join('\n\n')
     : "無（尚未爬取股票或匯率相關資訊）";
 
@@ -113,7 +115,9 @@ ${marketText}
     const payload = {
       model: MODEL_NAME,
       prompt: systemPrompt,
-      stream: false
+      stream: false,
+      think: false,
+      options: { num_ctx: 16384, num_predict: 1500 }
     };
 
     const response = await postWithRetry(`${OLLAMA_URL}/api/generate`, payload, {
